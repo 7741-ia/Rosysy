@@ -36,12 +36,75 @@ async function loadGallerySettings(){const {data,error}=await db.from('site_cont
 function galleryItems(){return items.filter(x=>x.media_type==='image'||x.media_type==='video')}
 function clearSlideTimer(){if(slideTimer){clearTimeout(slideTimer);slideTimer=null}}
 function advanceSlide(){clearSlideTimer();const gallery=galleryItems();if(index+1>=gallery.length){show('finale');return}index++;render()}
-function render(){clearSlideTimer();const f=$('frame');f.replaceChildren();const gallery=galleryItems();if(!gallery.length){f.textContent='Les souvenirs de Rosysy seront ajoutés ici très bientôt ♡';$('caption').textContent='Chaque image raconte un petit morceau de bonheur.';$('count').textContent='';return}if(index>=gallery.length){show('finale');return}const x=gallery[index],url=mediaUrl(x);if(x.media_type==='video'){const v=document.createElement('video');v.src=url;v.controls=true;v.autoplay=true;v.muted=true;v.playsInline=true;v.onended=advanceSlide;f.append(v);v.play().catch(()=>{$('caption').textContent=(x.caption||'')+' · Appuie sur lecture pour démarrer la vidéo.'})}else{const im=document.createElement('img');im.src=url;im.alt='Souvenir';im.loading='eager';im.decoding='async';im.style.opacity='0';im.onload=()=>{im.style.transition='opacity .25s';im.style.opacity='1'};im.onerror=()=>{clearSlideTimer();f.textContent='Cette image ne peut pas être chargée. Essaie de la renvoyer depuis l’administration.'};f.append(im);slideTimer=setTimeout(advanceSlide,slideSeconds*1000)}$('caption').textContent=x.caption||'';$('count').textContent=(index+1)+' / '+gallery.length}
-async function startSurprise(){try{await Promise.all([loadMedia(),loadLetter(),loadGallerySettings()]);show('memories');render();const song=items.find(x=>x.media_type==='audio');if(song){if(music){music.pause();music=null}music=new Audio(mediaUrl(song));music.loop=true;music.preload='metadata';music.play().then(updateMusicButton).catch(()=>{$('musicToggle').textContent='▶ Écouter la musique';updateMusicButton()})}magic()}catch(e){show('memories');$('frame').textContent='Impossible de charger les souvenirs pour le moment.';console.error(e)}}
+function showMediaFallback(message, retry){
+ const f=$('frame');f.replaceChildren();
+ const box=document.createElement('div');box.style.cssText='padding:24px;color:#987889;font:14px Arial;line-height:1.7';
+ const p=document.createElement('p');p.textContent=message;box.append(p);
+ if(retry){const b=document.createElement('button');b.className='btn';b.textContent='Réessayer';b.onclick=retry;box.append(b)}
+ f.append(box);
+}
+function preloadNextImage(gallery){
+ const next=gallery[index+1];
+ if(next&&next.media_type==='image'){const warm=new Image();warm.decoding='async';warm.src=mediaUrl(next)}
+}
+function render(){
+ clearSlideTimer();
+ const f=$('frame');f.replaceChildren();
+ const gallery=galleryItems();
+ if(!gallery.length){showMediaFallback('Les souvenirs de Rosysy seront ajoutés ici très bientôt ♡');$('caption').textContent='Chaque image raconte un petit morceau de bonheur.';$('count').textContent='';return}
+ if(index>=gallery.length){show('finale');return}
+ const x=gallery[index],url=mediaUrl(x);
+ $('caption').textContent=x.caption||'';
+ $('count').textContent=(index+1)+' / '+gallery.length;
+ const loading=document.createElement('div');loading.style.cssText='padding:22px;color:#987889;font:14px Arial';loading.textContent='Chargement du souvenir…';f.append(loading);
+ let settled=false,loadTimeout=null;
+ const finishLoading=()=>{if(loadTimeout)clearTimeout(loadTimeout);settled=true;};
+ if(x.media_type==='video'){
+  const v=document.createElement('video');v.src=url;v.controls=true;v.autoplay=true;v.muted=true;v.playsInline=true;v.preload='auto';
+  v.onloadeddata=()=>{if(settled)return;finishLoading();f.replaceChildren(v);preloadNextImage(gallery);const p=v.play();if(p&&p.catch)p.catch(()=>{v.controls=true})};
+  v.onended=advanceSlide;
+  v.onerror=()=>{if(settled)return;finishLoading();showMediaFallback('Cette vidéo ne peut pas être lue pour le moment.',()=>render())};
+  f.replaceChildren(v);
+  loadTimeout=setTimeout(()=>{if(!settled){finishLoading();showMediaFallback('La vidéo met trop de temps à charger. Vérifie ta connexion puis réessaie.',()=>render())}},18000);
+  const playAttempt=v.play();if(playAttempt&&playAttempt.catch)playAttempt.catch(()=>{v.controls=true});
+ }else{
+  const im=new Image();im.alt='Souvenir';im.decoding='async';im.loading='eager';im.fetchPriority='high';im.style.cssText='width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .25s';
+  im.onload=async()=>{if(settled)return;finishLoading();try{if(im.decode)await im.decode()}catch(e){}f.replaceChildren(im);requestAnimationFrame(()=>im.style.opacity='1');preloadNextImage(gallery);slideTimer=setTimeout(advanceSlide,slideSeconds*1000)};
+  im.onerror=()=>{if(settled)return;finishLoading();showMediaFallback('Cette photo n’a pas pu être chargée. Tu peux réessayer ou passer au souvenir suivant.',()=>render())};
+  im.src=url;
+  loadTimeout=setTimeout(()=>{if(!settled){finishLoading();showMediaFallback('La photo met trop de temps à charger. Vérifie ta connexion puis réessaie.',()=>render())}},15000);
+ }
+}
+function startMusicFromItems(){
+ const song=items.find(x=>x.media_type==='audio');
+ if(!song){updateMusicButton();return}
+ if(music&&music.dataset&&music.dataset.mediaId===song.id&&!music.paused){updateMusicButton();return}
+ if(!music||!music.dataset||music.dataset.mediaId!==song.id){
+  if(music){music.pause();music.removeAttribute('src');music.load()}
+  music=new Audio();music.dataset.mediaId=song.id;music.src=mediaUrl(song);music.loop=true;music.preload='auto';
+  music.addEventListener('error',()=>{$('caption').textContent='La chanson ne peut pas être lue. Réessaie avec le bouton de musique.';updateMusicButton()});
+ }
+ const attempt=music.play();
+ if(attempt&&attempt.then)attempt.then(updateMusicButton).catch(()=>{$('caption').textContent='Appuie sur « Écouter la musique » pour démarrer la chanson.';updateMusicButton()});
+}
+async function startSurprise(){
+ show('memories');
+ if(items.length)startMusicFromItems();
+ try{
+  if(!items.length)await loadMedia();
+  await Promise.all([loadLetter(),loadGallerySettings()]);
+  render();
+  if(!music)startMusicFromItems();
+  magic();
+ }catch(e){
+  console.error('Erreur de préparation de la surprise:',e);
+  showMediaFallback('Certains souvenirs ne sont pas disponibles pour le moment. Réessaie dans un instant.',()=>startSurprise());
+ }
+}
 $('musicToggle').onclick=async()=>{if(!music){const song=items.find(x=>x.media_type==='audio');if(!song)return;music=new Audio(mediaUrl(song));music.loop=true}if(music.paused){try{await music.play()}catch(e){$('caption').textContent='La lecture audio a été bloquée par le navigateur.'}}else music.pause();updateMusicButton()};$('open').onclick=startSurprise;$('prev').onclick=()=>{const n=galleryItems().length;if(n){if($('finale').classList.contains('hidden')===false){show('memories');index=n-1}else index=(index-1+n)%n;render()}};$('next').onclick=advanceSlide;$('toLetter').onclick=()=>show('letter');$('finaleLetter').onclick=()=>show('letter');$('cakeBtn').onclick=()=>{show('cakePage');magic()};$('magic').onclick=magic;
 async function refreshAdmin(){await loadMedia();const list=$('publishedList');list.replaceChildren();if(!items.length){list.textContent='Aucun média publié.';return}for(const item of items){const row=document.createElement('div');row.className='media-row';const name=document.createElement('span');name.textContent=item.file_name+' · '+item.media_type;const del=document.createElement('button');del.className='btn';del.textContent='Supprimer';del.onclick=()=>deleteMedia(item);row.append(name,del);list.append(row)}}
 $('login').onclick=async()=>{const email=$('email').value.trim(),password=$('password').value;if(!email||!password){say('Entre ton adresse e-mail et ton mot de passe.');return}say('Connexion…');const {data,error}=await db.auth.signInWithPassword({email,password});if(error){say('Connexion impossible. Vérifie les identifiants et la confirmation de ton compte.');return}if(data.user.email!=='danielamisi958@gmail.com'){await db.auth.signOut();say('Ce compte ne possède pas les droits administrateur.');return} $('loginBox').classList.add('hidden');$('adminTools').classList.remove('hidden');say('Bienvenue. Ton espace est connecté à Supabase.');try{await refreshAdmin();await loadGallerySettings();const {data:row}=await db.from('site_content').select('*').eq('id','birthday_letter').maybeSingle();if(row){$('letterTitleEdit').value=row.title;$('letterBodyEdit').value=row.body}}catch(e){say('Connecté, mais impossible de charger les contenus. Vérifie les autorisations Supabase.')}};
-async function upload(kind){const map={audio:'audioFiles',image:'imageFiles',video:'videoFiles',site_image:'siteImageFiles'},files=[...$(map[kind]).files];if(!files.length){say('Choisis un fichier avant de continuer.');return}if((kind==='image'||kind==='site_image')&&files.length!==1){say('Une seule image peut être ajoutée à la fois.');return}const file=files[0];if(file.size>50*1024*1024){say(file.name+' dépasse la limite de 50 Mo.');return}if(kind==='audio'&&!file.type.startsWith('audio/')){say('Ce fichier n’est pas un fichier audio.');return}if((kind==='image'||kind==='site_image')&&!file.type.startsWith('image/')){say('Ce fichier n’est pas une image.');return}if(kind==='video'&&!file.type.startsWith('video/')){say('Ce fichier n’est pas une vidéo.');return}if(items.some(x=>x.media_type===kind&&x.file_name===file.name)){say('Cette image ou ce fichier porte déjà ce nom dans les médias publiés. Renomme-le si tu veux vraiment ajouter une nouvelle version.');return}if(!confirm('Confirmer l’ajout de « '+file.name+' » ? Aucun autre fichier ne sera ajouté.')){say('Ajout annulé.');return}const safe=file.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-zA-Z0-9._-]/g,'-');const path=kind+'/'+Date.now()+'-'+crypto.randomUUID()+'-'+safe;say('Envoi de '+file.name+'…');const {error:upErr}=await db.storage.from('rosysy-media').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});if(upErr)throw upErr;const {data:urlData}=db.storage.from('rosysy-media').getPublicUrl(path);const {error:dbErr}=await db.from('media_items').insert({media_type:kind,file_name:file.name,storage_path:path,public_url:urlData.publicUrl,caption:kind==='audio'?'Notre chanson ♡':kind==='site_image'?'Image du site':'',sort_order:items.length});if(dbErr){await db.storage.from('rosysy-media').remove([path]);throw dbErr}$(map[kind]).value='';const preview=$(kind==='image'?'imagePreview':kind==='site_image'?'siteImagePreview':null);if(preview)preview.textContent='Aucune image sélectionnée.';await refreshAdmin();say('Fichier ajouté avec succès. Rien d’autre n’a été téléversé.')}
+async function upload(kind){const map={audio:'audioFiles',image:'imageFiles',video:'videoFiles',site_image:'siteImageFiles'},files=[...$(map[kind]).files];if(!files.length){say('Choisis un fichier avant de continuer.');return}if((kind==='image'||kind==='site_image')&&files.length!==1){say('Une seule image peut être ajoutée à la fois.');return}const file=files[0];if(file.size>50*1024*1024){say(file.name+' dépasse la limite de 50 Mo.');return}if(kind==='audio'&&!file.type.startsWith('audio/')){say('Ce fichier n’est pas un fichier audio.');return}if((kind==='image'||kind==='site_image')&&!file.type.startsWith('image/')){say('Ce fichier n’est pas une image.');return}if(kind==='video'&&!file.type.startsWith('video/')){say('Ce fichier n’est pas une vidéo.');return}if(items.some(x=>x.media_type===kind&&x.file_name===file.name)){say('Cette image ou ce fichier porte déjà ce nom dans les médias publiés. Renomme-le si tu veux vraiment ajouter une nouvelle version.');return}if(!confirm('Confirmer l’ajout de « '+file.name+' » ? Aucun autre fichier ne sera ajouté.')){say('Ajout annulé.');return}const extMap={'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/wav':'wav','audio/ogg':'ogg','video/mp4':'mp4','video/webm':'webm','image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'};const ext=extMap[file.type]||((file.name.match(/\\.([a-z0-9]{2,5})$/i)||[])[1]||'bin').toLowerCase();const path=kind+'/'+Date.now()+'-'+crypto.randomUUID()+'.'+ext;say('Envoi de '+file.name+'…');const {error:upErr}=await db.storage.from('rosysy-media').upload(path,file,{cacheControl:'31536000',upsert:false,contentType:file.type});if(upErr)throw upErr;const {data:urlData}=db.storage.from('rosysy-media').getPublicUrl(path);const {error:dbErr}=await db.from('media_items').insert({media_type:kind,file_name:file.name,storage_path:path,public_url:urlData.publicUrl,caption:kind==='audio'?'Notre chanson ♡':kind==='site_image'?'Image du site':'',sort_order:items.length});if(dbErr){await db.storage.from('rosysy-media').remove([path]);throw dbErr}$(map[kind]).value='';const preview=$(kind==='image'?'imagePreview':kind==='site_image'?'siteImagePreview':null);if(preview)preview.textContent='Aucune image sélectionnée.';await refreshAdmin();say('Fichier ajouté avec succès. Rien d’autre n’a été téléversé.')}
 
 function bindImagePreview(inputId,previewId){$(inputId).addEventListener('change',()=>{const file=$(inputId).files[0],box=$(previewId);box.replaceChildren();if(!file){box.textContent='Aucune image sélectionnée.';return}const img=document.createElement('img');img.src=URL.createObjectURL(file);img.alt='Aperçu de '+file.name;img.style.cssText='display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:12px;margin:10px auto';const label=document.createElement('p');label.textContent=file.name+' · '+(file.size/1024/1024).toFixed(2)+' Mo';box.append(img,label)})}
 bindImagePreview('imageFiles','imagePreview');bindImagePreview('siteImageFiles','siteImagePreview');
@@ -52,5 +115,5 @@ $('saveSlideSettings').onclick=async()=>{const value=Number($('slideSecondsEdit'
 $('saveLetter').onclick=async()=>{const title=$('letterTitleEdit').value.trim(),body=$('letterBodyEdit').value.trim();if(!title||!body){say('Le titre et le texte de la lettre sont nécessaires.');return}const {error}=await db.from('site_content').upsert({id:'birthday_letter',title,body,updated_at:new Date().toISOString()});if(error){say('Impossible d’enregistrer la lettre : '+error.message);return}letter={title,body};$('letterTitle').textContent=title;$('letterBody').textContent=body;say('Lettre enregistrée avec succès.')}
 $('previewLetter').onclick=()=>{letter={title:$('letterTitleEdit').value,body:$('letterBodyEdit').value};$('letterTitle').textContent=letter.title;$('letterBody').textContent=letter.body;show('letter')};
 $('logout').onclick=async()=>{await db.auth.signOut();$('adminTools').classList.add('hidden');$('loginBox').classList.remove('hidden');$('password').value='';say('Déconnexion réussie.')};$('adminLink').onclick=()=>{show('admin');db.auth.getSession().then(async({data})=>{if(data.session&&data.session.user.email==='danielamisi958@gmail.com'){$('loginBox').classList.add('hidden');$('adminTools').classList.remove('hidden');try{await refreshAdmin();await loadGallerySettings()}catch(e){say('Chargement des médias impossible.')}}})};$('closeAdmin').onclick=()=>show('welcome');
-document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.altKey&&e.key.toLowerCase()==='r')show('admin')});if(location.pathname.replace(/\/+$/,'')==='/best-friend')show('admin');
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.altKey&&e.key.toLowerCase()==='r')show('admin')});loadMedia().then(()=>{window.__rosysyMediaReady=true}).catch(e=>console.warn('Préchargement des souvenirs indisponible:',e));if(location.pathname.replace(/\/+$/,'')==='/best-friend')show('admin');
 </script></body></html>
