@@ -64,7 +64,6 @@ function render(){
   v.onloadeddata=()=>{if(settled)return;finishLoading();f.replaceChildren(v);preloadNextImage(gallery);const p=v.play();if(p&&p.catch)p.catch(()=>{v.controls=true})};
   v.onended=advanceSlide;
   v.onerror=()=>{if(settled)return;finishLoading();showMediaFallback('Cette vidéo ne peut pas être lue pour le moment.',()=>render())};
-  f.replaceChildren(v);
   loadTimeout=setTimeout(()=>{if(!settled){finishLoading();showMediaFallback('La vidéo met trop de temps à charger. Vérifie ta connexion puis réessaie.',()=>render())}},18000);
   const playAttempt=v.play();if(playAttempt&&playAttempt.catch)playAttempt.catch(()=>{v.controls=true});
  }else{
