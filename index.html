@@ -25,7 +25,7 @@ const SUPABASE_URL='https://ktijmpdzpkqwhjfgrtsk.supabase.co';
 const SUPABASE_KEY='sb_publishable_inyU0uz3TU1VRMZOH29qRA_LoTit1T4';
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);let items=[],index=0,music=null,slideTimer=null,slideSeconds=5,letter={title:'À une amie précieuse',body:''};
-function show(id){['welcome','memories','finale','letter','cakePage','admin'].forEach(k=>$(k).classList.toggle('hidden',k!==id));scrollTo(0,0)}
+function show(id){if(id!=='memories')clearSlideTimer();['welcome','memories','finale','letter','cakePage','admin'].forEach(k=>$(k).classList.toggle('hidden',k!==id));scrollTo(0,0)}
 function magic(){for(let n=0;n<40;n++){const e=document.createElement('span');e.className='petal';e.textContent=['✿','♥','✧','❀'][n%4];e.style.left=Math.random()*100+'vw';e.style.color=n%2?'#d96d94':'#bd9954';e.style.fontSize=16+Math.random()*18+'px';document.body.append(e);setTimeout(()=>e.remove(),3500)}}
 function say(t){$('adminStatus').textContent=t}
 function updateMusicButton(){const b=$('musicToggle');if(b)b.textContent=music&&!music.paused?'⏸ Mettre la musique en pause':'▶ Écouter la musique'}
