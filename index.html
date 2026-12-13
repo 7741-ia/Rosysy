@@ -25,7 +25,8 @@ const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);let items=[],index=0,music=null,letter={title:'À une amie précieuse',body:''};
 function show(id){['welcome','memories','letter','cakePage','admin'].forEach(k=>$(k).classList.toggle('hidden',k!==id));scrollTo(0,0)}
 function magic(){for(let n=0;n<40;n++){const e=document.createElement('span');e.className='petal';e.textContent=['✿','♥','✧','❀'][n%4];e.style.left=Math.random()*100+'vw';e.style.color=n%2?'#d96d94':'#bd9954';e.style.fontSize=16+Math.random()*18+'px';document.body.append(e);setTimeout(()=>e.remove(),3500)}}
-function say(t){$('adminStatus').textContent=t}\nfunction updateMusicButton(){const b=$('musicToggle');if(b)b.textContent=music&&!music.paused?'⏸ Mettre la musique en pause':'▶ Écouter la musique'}
+function say(t){$('adminStatus').textContent=t}
+function updateMusicButton(){const b=$('musicToggle');if(b)b.textContent=music&&!music.paused?'⏸ Mettre la musique en pause':'▶ Écouter la musique'}
 function mediaUrl(x){return x.public_url||db.storage.from('rosysy-media').getPublicUrl(x.storage_path).data.publicUrl}
 async function loadLetter(){const {data,error}=await db.from('site_content').select('title,body').eq('id','birthday_letter').maybeSingle();if(error)throw error;if(data)letter=data;$('letterTitle').textContent=letter.title;$('letterBody').textContent=letter.body}
 async function loadMedia(){const {data,error}=await db.from('media_items').select('*').order('sort_order').order('created_at');if(error)throw error;items=data||[]}
